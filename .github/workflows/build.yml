@@ -14,23 +14,27 @@ concurrency:
 jobs:
   spm:
     name: swift build
-    runs-on: macos-15
+    runs-on: macos-26
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
-      - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.2.app
+      - name: Show Xcode Version
+        run: xcodebuild -version
 
-      - name: swift build
-        run: swift build
+      - name: Install xcbeautify
+        run: brew install xcbeautify
 
-      - name: Build products
+      - name: Resolve SwiftPM dependencies
+        run: swift package resolve
+
+      - name: Build all products
         run: |
-          swift build -c debug --product lookinside
-          swift build -c debug --product LookinServerDynamic
-          swift build -c debug --product LookinServerInjected
-          swift build -c debug --product lookinside-mac-swift-host
-          swift build -c debug --product lookinside-mac-objc-host
+          set -euo pipefail
+          for product in lookinside LookinServerDynamic LookinServerInjected lookinside-mac-swift-host lookinside-mac-objc-host; do
+            echo "==> building $product"
+            swift build -c debug --product "$product" 2>&1 | xcbeautify --disable-logging
+          done
 
       - name: Sanity check CLI
         run: .build/debug/lookinside list --format json || true
