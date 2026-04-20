@@ -13,7 +13,7 @@ let sharedCXXDefines: [CXXSetting] = [
 ]
 
 let package = Package(
-    name: "LookInside",
+    name: "LookInsideServer",
     platforms: [
         .iOS(.v12),
         .tvOS(.v12),
