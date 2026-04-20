@@ -1,0 +1,36 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spm:
+    name: swift build
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.2.app
+
+      - name: swift build
+        run: swift build
+
+      - name: Build products
+        run: |
+          swift build -c debug --product lookinside
+          swift build -c debug --product LookinServerDynamic
+          swift build -c debug --product LookinServerInjected
+          swift build -c debug --product lookinside-mac-swift-host
+          swift build -c debug --product lookinside-mac-objc-host
+
+      - name: Sanity check CLI
+        run: .build/debug/lookinside list --format json || true
