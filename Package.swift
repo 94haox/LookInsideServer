@@ -58,6 +58,10 @@ let package = Package(
             name: "lookinside-licensing-smoke",
             targets: ["LookInsideLicensingSmokeTest"]
         ),
+        .executable(
+            name: "lookinside-licensing-live-smoke",
+            targets: ["LookInsideLicensingLiveSmokeTest"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
@@ -168,6 +172,15 @@ let package = Package(
             name: "LookInsideLicensingSmokeTest",
             dependencies: ["LookinServer"],
             path: "Tests/LicensingSmokeTest",
+            cSettings: sharedCDefines + [
+                .headerSearchPath("../../Sources/LookinServer/Server/Licensing"),
+                .headerSearchPath("../../Sources/LookinCore"),
+            ]
+        ),
+        .executableTarget(
+            name: "LookInsideLicensingLiveSmokeTest",
+            dependencies: ["LookinServer"],
+            path: "Tests/LicensingLiveSmokeTest",
             cSettings: sharedCDefines + [
                 .headerSearchPath("../../Sources/LookinServer/Server/Licensing"),
                 .headerSearchPath("../../Sources/LookinCore"),
