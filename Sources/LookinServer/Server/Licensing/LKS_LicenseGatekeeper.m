@@ -3,6 +3,7 @@
 #import "LKS_LicenseGatekeeper.h"
 #import "LKS_EmbeddedRoot.h"
 #import "LookinDefines.h"
+#import "LookInsideServer.h"
 
 #import <Security/Security.h>
 #import <CommonCrypto/CommonDigest.h>
@@ -84,12 +85,25 @@ static SecCertificateRef sLKSTestOverrideRoot = NULL;
 }
 
 - (void)resetForNewConnection {
+    BOOL wasLicensed;
     @synchronized (self) {
+        wasLicensed = _isLicensed;
         _serverInstanceID = [[NSUUID UUID] UUIDString];
         _pendingNonce = nil;
         _pendingIssuedAt = 0;
         _isLicensed = NO;
     }
+    if (wasLicensed) {
+        [[self class] _postLicenseStateDidChange];
+    }
+}
+
++ (void)_postLicenseStateDidChange {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[NSNotificationCenter defaultCenter]
+            postNotificationName:LookInsideServerLicenseStateDidChangeNotification
+                          object:nil];
+    });
 }
 
 - (NSDictionary *)generateChallenge {
@@ -195,8 +209,12 @@ static SecCertificateRef sLKSTestOverrideRoot = NULL;
         }
 
         _usedNonces[nonce] = [NSDate dateWithTimeIntervalSince1970:_pendingIssuedAt + kLKSChallengeTTLSeconds];
+        BOOL wasLicensed = _isLicensed;
         _isLicensed = YES;
         _pendingNonce = nil;
+        if (!wasLicensed) {
+            [[self class] _postLicenseStateDidChange];
+        }
         return YES;
     }
 }
