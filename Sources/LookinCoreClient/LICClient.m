@@ -1,4 +1,5 @@
 #import "LICClient.h"
+#import "LKAuthSocketClient.h"
 
 #import "LookinCore.h"
 #import "../LookinCore/LookinStaticAsyncUpdateTask.h"
@@ -12,7 +13,18 @@ typedef NS_ENUM(NSInteger, LICErrorCode) {
     LICErrorCodeTimeout = 3,
     LICErrorCodeDisconnected = 4,
     LICErrorCodeServerVersion = 5,
+    LICErrorCodeLicenseRequired = 6,
+    LICErrorCodeAuthServerUnavailable = 7,
 };
+
+static NSString *LICHexEncode(NSData *data) {
+    const uint8_t *bytes = data.bytes;
+    NSMutableString *hex = [NSMutableString stringWithCapacity:data.length * 2];
+    for (NSUInteger i = 0; i < data.length; i++) {
+        [hex appendFormat:@"%02x", bytes[i]];
+    }
+    return hex;
+}
 
 @implementation LICDiscoveredTarget
 @end
@@ -38,6 +50,7 @@ typedef NS_ENUM(NSInteger, LICErrorCode) {
 @property(nonatomic, strong) NSMutableDictionary<NSString *, LICPendingRequest *> *pendingRequests;
 @property(nonatomic, strong) dispatch_queue_t callbackQueue;
 @property(nonatomic, assign) uint32_t nextTag;
+@property(nonatomic, assign) BOOL isLicensed;
 @end
 
 @implementation LICChannelSession
@@ -105,7 +118,97 @@ typedef NS_ENUM(NSInteger, LICErrorCode) {
         return nil;
     }
 
+    if (!self.isLicensed) {
+        NSError *handshakeError = nil;
+        if (![self performLicenseHandshakeWithTimeout:requestTimeout error:&handshakeError]) {
+            if (error) {
+                *error = handshakeError;
+            }
+            return nil;
+        }
+    }
+
     return [self requestType:type data:data timeout:requestTimeout error:error];
+}
+
+- (BOOL)performLicenseHandshakeWithTimeout:(NSTimeInterval)timeout error:(NSError **)error {
+    LookinConnectionResponseAttachment *challengeResponse =
+        [self requestType:LookinRequestTypeLicenseChallenge data:nil timeout:timeout error:error];
+    if (!challengeResponse) {
+        return NO;
+    }
+    if (![challengeResponse.data isKindOfClass:[NSDictionary class]]) {
+        if (error) {
+            *error = [NSError errorWithDomain:LICErrorDomain
+                                         code:LICErrorCodeInvalidResponse
+                                     userInfo:@{NSLocalizedDescriptionKey:@"License challenge payload was not a dictionary."}];
+        }
+        return NO;
+    }
+    NSDictionary *challenge = (NSDictionary *)challengeResponse.data;
+    NSData *nonce = [challenge[@"nonce"] isKindOfClass:[NSData class]] ? challenge[@"nonce"] : nil;
+    NSString *serverID = [challenge[@"server_instance_id"] isKindOfClass:[NSString class]]
+        ? challenge[@"server_instance_id"] : nil;
+    if (nonce.length != 32 || serverID.length == 0) {
+        if (error) {
+            *error = [NSError errorWithDomain:LICErrorDomain
+                                         code:LICErrorCodeInvalidResponse
+                                     userInfo:@{NSLocalizedDescriptionKey:@"License challenge missing nonce or server_instance_id."}];
+        }
+        return NO;
+    }
+
+    NSError *authError = nil;
+    LKAuthSocketClient *authClient = [[LKAuthSocketClient alloc] init];
+    NSDictionary *signed_ = [authClient sendMethod:@"license.sign_challenge"
+                                           payload:@{
+                                               @"nonce":              LICHexEncode(nonce),
+                                               @"server_instance_id": serverID,
+                                           }
+                                             error:&authError];
+    if (!signed_) {
+        if (error) {
+            NSString *code = authError.userInfo[LKAuthSocketClientServerErrorCodeKey];
+            NSString *description = [NSString stringWithFormat:
+                @"LookInside Authenticator could not sign the license challenge.\n%@%@",
+                authError.localizedDescription ?: @"",
+                code.length ? [NSString stringWithFormat:@" (%@)", code] : @""];
+            *error = [NSError errorWithDomain:LICErrorDomain
+                                         code:LICErrorCodeAuthServerUnavailable
+                                     userInfo:@{NSLocalizedDescriptionKey: description,
+                                                NSUnderlyingErrorKey: authError ?: [NSNull null]}];
+        }
+        return NO;
+    }
+
+    NSString *signatureBase64 = [signed_[@"signature"] isKindOfClass:[NSString class]] ? signed_[@"signature"] : nil;
+    NSString *certBase64      = [signed_[@"intermediate_cert_der"] isKindOfClass:[NSString class]] ? signed_[@"intermediate_cert_der"] : nil;
+    NSString *udid            = [signed_[@"udid"] isKindOfClass:[NSString class]] ? signed_[@"udid"] : @"";
+    NSData *signature         = signatureBase64 ? [[NSData alloc] initWithBase64EncodedString:signatureBase64 options:0] : nil;
+    NSData *intermediateDER   = certBase64 ? [[NSData alloc] initWithBase64EncodedString:certBase64 options:0] : nil;
+    if (!signature.length || !intermediateDER.length) {
+        if (error) {
+            *error = [NSError errorWithDomain:LICErrorDomain
+                                         code:LICErrorCodeAuthServerUnavailable
+                                     userInfo:@{NSLocalizedDescriptionKey:@"Authenticator returned an incomplete signature payload."}];
+        }
+        return NO;
+    }
+
+    NSDictionary *verifyPayload = @{
+        @"nonce":                 nonce,
+        @"server_instance_id":    serverID,
+        @"signature":             signature,
+        @"intermediate_cert_der": intermediateDER,
+        @"udid":                  udid,
+    };
+    LookinConnectionResponseAttachment *verifyResponse =
+        [self requestType:LookinRequestTypeLicenseVerify data:verifyPayload timeout:timeout error:error];
+    if (!verifyResponse) {
+        return NO;
+    }
+    self.isLicensed = YES;
+    return YES;
 }
 
 - (LookinConnectionResponseAttachment *)requestType:(uint32_t)type data:(NSObject *)data timeout:(NSTimeInterval)timeout error:(NSError **)error {
@@ -234,6 +337,7 @@ typedef NS_ENUM(NSInteger, LICErrorCode) {
 }
 
 - (void)ioFrameChannel:(Lookin_PTChannel *)channel didEndWithError:(NSError *)error {
+    self.isLicensed = NO;
     NSError *finalError = error ?: [NSError errorWithDomain:LICErrorDomain code:LICErrorCodeDisconnected userInfo:@{NSLocalizedDescriptionKey:@"The target connection ended unexpectedly."}];
     for (LICPendingRequest *pending in [self _allPendingRequests]) {
         if (pending.finished) {

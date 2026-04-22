@@ -18,12 +18,15 @@
 extern NSString *const LKS_ConnectionDidEndNotificationName;
 
 @class LookinConnectionResponseAttachment;
+@class LKS_LicenseGatekeeper;
 
 @interface LKS_ConnectionManager : NSObject
 
 + (instancetype)sharedInstance;
 
 @property(nonatomic, assign) BOOL applicationIsActive;
+
+@property(nonatomic, strong, readonly) LKS_LicenseGatekeeper *licenseGatekeeper;
 
 - (void)respond:(LookinConnectionResponseAttachment *)data requestType:(uint32_t)requestType tag:(uint32_t)tag;
 

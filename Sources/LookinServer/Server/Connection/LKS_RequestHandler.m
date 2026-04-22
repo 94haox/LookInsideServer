@@ -9,6 +9,7 @@
 
 #import "LKS_RequestHandler.h"
 #import "LKS_ConnectionManager.h"
+#import "LKS_LicenseGatekeeper.h"
 #import "LookinConnectionResponseAttachment.h"
 #import "LookinHierarchyInfo.h"
 #import "LookinAppInfo.h"
@@ -53,6 +54,8 @@
             @(LookinRequestTypeFetchImageViewImage),
             @(LookinRequestTypeModifyRecognizerEnable),
             @(LookinPush_CanceHierarchyDetails),
+            @(LookinRequestTypeLicenseChallenge),
+            @(LookinRequestTypeLicenseVerify),
         ]];
         _activeDetailHandlers = [NSMutableSet set];
     }
@@ -84,6 +87,33 @@
         attachment.appIsInBackground = ![LKS_ConnectionManager sharedInstance].applicationIsActive;
 #endif
         [[LKS_ConnectionManager sharedInstance] respond:attachment requestType:requestType tag:tag];
+        return;
+    }
+
+    LKS_LicenseGatekeeper *gatekeeper = [LKS_ConnectionManager sharedInstance].licenseGatekeeper;
+
+    if (requestType == LookinRequestTypeLicenseChallenge) {
+        NSDictionary *challenge = [gatekeeper generateChallenge];
+        [self _respondWithData:challenge requestType:requestType tag:tag];
+        return;
+    }
+
+    if (requestType == LookinRequestTypeLicenseVerify) {
+        NSDictionary *payload = [object isKindOfClass:[NSDictionary class]] ? object : @{};
+        NSError *verifyError = nil;
+        if ([gatekeeper verifyPayload:payload error:&verifyError]) {
+            [self _respondWithData:@{@"verified": @YES} requestType:requestType tag:tag];
+        } else {
+            [self _respondWithError:verifyError requestType:requestType tag:tag];
+        }
+        return;
+    }
+
+    if (!gatekeeper.isLicensed) {
+        NSError *licenseError = [NSError errorWithDomain:LookinErrorDomain
+                                                    code:LookinErrCode_LicenseRequired
+                                                userInfo:@{NSLocalizedDescriptionKey: @"LookInside license verification required."}];
+        [self _respondWithError:licenseError requestType:requestType tag:tag];
         return;
     }
 

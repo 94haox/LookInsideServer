@@ -54,6 +54,10 @@ let package = Package(
             name: "lookinside-mac-objc-host",
             targets: ["LookInsideMacObjCHost"]
         ),
+        .executable(
+            name: "lookinside-licensing-smoke",
+            targets: ["LookInsideLicensingSmokeTest"]
+        ),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser.git", from: "1.3.0"),
@@ -102,6 +106,7 @@ let package = Package(
                 .headerSearchPath("Server/Category"),
                 .headerSearchPath("Server/Connection"),
                 .headerSearchPath("Server/Connection/RequestHandler"),
+                .headerSearchPath("Server/Licensing"),
                 .headerSearchPath("Server/Others"),
                 .headerSearchPath("../LookinCore"),
                 .headerSearchPath("../LookinCore/include"),
@@ -157,6 +162,15 @@ let package = Package(
             ],
             linkerSettings: [
                 .linkedFramework("AppKit"),
+            ]
+        ),
+        .executableTarget(
+            name: "LookInsideLicensingSmokeTest",
+            dependencies: ["LookinServer"],
+            path: "Tests/LicensingSmokeTest",
+            cSettings: sharedCDefines + [
+                .headerSearchPath("../../Sources/LookinServer/Server/Licensing"),
+                .headerSearchPath("../../Sources/LookinCore"),
             ]
         ),
     ]

@@ -10,6 +10,7 @@
 #import "LKS_ConnectionManager.h"
 #import "Lookin_PTChannel.h"
 #import "LKS_RequestHandler.h"
+#import "LKS_LicenseGatekeeper.h"
 #import "LookinConnectionResponseAttachment.h"
 #import "LKS_ExportManager.h"
 #import "LookinServerDefines.h"
@@ -23,6 +24,8 @@ NSString *const LKS_ConnectionDidEndNotificationName = @"LKS_ConnectionDidEndNot
 @property(nonatomic, strong) Lookin_PTChannel *peerChannel_;
 
 @property(nonatomic, strong) LKS_RequestHandler *requestHandler;
+
+@property(nonatomic, strong, readwrite) LKS_LicenseGatekeeper *licenseGatekeeper;
 
 @end
 
@@ -66,6 +69,7 @@ NSString *const LKS_ConnectionDidEndNotificationName = @"LKS_ConnectionDidEndNot
         }];
         [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(handleGetLookinInfo:) name:@"GetLookinInfo" object:nil];
         
+        self.licenseGatekeeper = [LKS_LicenseGatekeeper new];
         self.requestHandler = [LKS_RequestHandler new];
 #if TARGET_OS_OSX
         self.applicationIsActive = YES;
@@ -221,10 +225,12 @@ NSString *const LKS_ConnectionDidEndNotificationName = @"LKS_ConnectionDidEndNot
     NSLog(@"LookinServer - channel:%@, acceptConnection:%@", channel.debugTag, otherChannel.debugTag);
 
     Lookin_PTChannel *previousChannel = self.peerChannel_;
-    
+
     otherChannel.targetPort = channel.targetPort;
     self.peerChannel_ = otherChannel;
-    
+
+    [self.licenseGatekeeper resetForNewConnection];
+
     [previousChannel cancel];
 }
 
@@ -238,7 +244,8 @@ NSString *const LKS_ConnectionDidEndNotificationName = @"LKS_ConnectionDidEndNot
     // Client 端关闭时，会走到这里
     NSLog(@"LookinServer - channel%@ DidEndWithError:%@", channel.debugTag, error);
     self.peerChannel_ = nil;
-    
+    [self.licenseGatekeeper resetForNewConnection];
+
     [[NSNotificationCenter defaultCenter] postNotificationName:LKS_ConnectionDidEndNotificationName object:self];
     [self searchPortToListenIfNoConnection];
 }
