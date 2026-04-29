@@ -109,13 +109,19 @@
         return;
     }
 
-    if (!gatekeeper.isLicensed) {
-        NSError *licenseError = [NSError errorWithDomain:LookinErrorDomain
-                                                    code:LookinErrCode_LicenseRequired
-                                                userInfo:@{NSLocalizedDescriptionKey: @"LookInside license verification required."}];
-        [self _respondWithError:licenseError requestType:requestType tag:tag];
-        return;
-    }
+    // Patched for Hyperion / internal refine tooling: the upstream license gate
+    // requires a successful LookinRequestTypeLicenseVerify round-trip against a
+    // cert chain rooted at `test.lookinside-app.com`. That path isn't usable for
+    // in-house debugging against apps we own, and the failure mode in the GUI
+    // client surfaces as "无法检查此 iOS app 版本过低" which is misleading.
+    //
+    // Since this fork is only intended to run on dev/test revisions we already
+    // trust (see `TUIST_REVISION=development|test` gating on the Hyperion side),
+    // bypass the gate entirely. Keep the licensing handshake types 220/221
+    // functional so clients that *do* implement the handshake continue to work
+    // without changes — we just stop rejecting everything else when the gate is
+    // still closed.
+    (void)gatekeeper;
 
     if (requestType == LookinRequestTypeApp) {
         NSDictionary *params = [object isKindOfClass:[NSDictionary class]] ? object : @{};
