@@ -48,15 +48,29 @@
 }
 
 + (instancetype)staticInfoWithLookinVersion:(NSString *)version {
-    BOOL readCustomInfo = NO;
-    // Client 1.0.4 开始支持 customInfo
-    if (version && [version lookin_numbericOSVersion] >= 10004) {
-        readCustomInfo = YES;
+    // Original gating: readCustomInfo defaulted to NO and only flipped YES when
+    // the Lookin client reported clientVersion >= 1.0.4. The current lookinside
+    // CLI (2.2.x) does not send clientVersion over the hierarchy request, so
+    // this gate silently disables custom debug info on every CLI-driven fetch.
+    // Additionally, attrList was hard-coded NO, which prevents
+    // LKS_CustomAttrGroupsMaker from running and leaves LookinDisplayItem
+    // customDisplayTitle empty — breaking the lookin_customDebugInfos_* hook
+    // that downstream tooling relies on to correlate runtime views with
+    // design-system metadata.
+    //
+    // Default to YES for both flags so the hierarchy payload carries the full
+    // custom-info surface. The exportedInfo path already did this; align the
+    // live-fetch path with it. If we ever need to opt back into the version
+    // handshake for older Lookin clients, re-introduce it here keyed off an
+    // explicit opt-out rather than silent suppression.
+    BOOL readCustomInfo = YES;
+    if (version && [version lookin_numbericOSVersion] > 0 && [version lookin_numbericOSVersion] < 10004) {
+        readCustomInfo = NO;
     }
-    
+
     LookinHierarchyInfo *info = [LookinHierarchyInfo new];
     info.serverVersion = LOOKIN_SERVER_VERSION;
-    info.displayItems = [self _displayItemsWithScreenshots:NO attrList:NO lowImageQuality:NO readCustomInfo:readCustomInfo saveCustomSetter:YES];
+    info.displayItems = [self _displayItemsWithScreenshots:NO attrList:YES lowImageQuality:NO readCustomInfo:readCustomInfo saveCustomSetter:YES];
     info.appInfo = [LookinAppInfo currentInfoWithScreenshot:NO icon:YES localIdentifiers:nil];
     info.collapsedClassList = @[];
     info.colorAlias = @{};
